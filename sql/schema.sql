@@ -47,11 +47,27 @@ CREATE TABLE IF NOT EXISTS settings (
   setting_value TEXT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS kepala_sekolah (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nama VARCHAR(100) NOT NULL,
+  nip VARCHAR(30) NOT NULL,
+  aktif TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 INSERT INTO settings (setting_key, setting_value) VALUES
 ('kota', 'Cimahi'),
 ('kepala_sekolah', 'Drs. Deden Musa'),
 ('nip_kepsek', '196409211988031003'),
 ('nama_sekolah', 'SMA Negeri 6 Cimahi');
+
+INSERT INTO kepala_sekolah (nama, nip, aktif)
+SELECT 'Drs. Deden Musa', '196409211988031003', 1
+WHERE NOT EXISTS (SELECT 1 FROM kepala_sekolah);
+
+INSERT INTO kepala_sekolah (nama, nip, aktif)
+SELECT 'Lina Kuslina, M.Pd.', '197105281997022002', 0
+WHERE NOT EXISTS (SELECT 1 FROM kepala_sekolah WHERE nip = '197105281997022002');
 
 -- Admin default: username=admin, password=admin
 INSERT INTO users (username, password, nama, role) VALUES

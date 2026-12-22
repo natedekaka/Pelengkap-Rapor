@@ -81,3 +81,23 @@ function set_setting($key, $value) {
     $q->bind_param("sss", $key, $value, $value);
     return $q->execute();
 }
+
+/**
+ * Kepala sekolah yang sedang aktif (untuk cetak).
+ * Fallback ke pengaturan lama bila tabel belum ada / kosong.
+ */
+function get_kepala_sekolah_aktif() {
+    try {
+        $r = conn()->query("SELECT nama, nip FROM kepala_sekolah WHERE aktif = 1 ORDER BY id LIMIT 1");
+        $row = $r ? $r->fetch_assoc() : null;
+    } catch (Throwable $e) {
+        $row = null;
+    }
+    if ($row) {
+        return $row;
+    }
+    return [
+        'nama' => get_setting('kepala_sekolah', ''),
+        'nip' => preg_replace('/^NIP\.?\s*/i', '', get_setting('nip_kepsek', '')),
+    ];
+}

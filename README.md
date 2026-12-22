@@ -8,6 +8,8 @@ Aplikasi verifikasi data siswa untuk kelengkapan biodata rapor.
 - **Verifikasi Data** — siswa mengisi/memperbaiki 18 field data pribadi (identitas, alamat, orang tua, wali)
 - **Progress Tracking** — progress bar kelengkapan data + status per-field
 - **Admin Dashboard** — lihat daftar siswa, search/filter, edit data
+- **Tambah & Hapus Siswa** — daftarkan siswa baru (NIS, NISN, identitas, ortu, wali) atau hapus siswa beserta akun loginnya; akun baru dibuat otomatis (username & password awal = NIS)
+- **Master Kepala Sekolah** — switch kepala sekolah aktif, tambah/edit/hapus nama & NIP (dipakai di cetak)
 - **Export CSV & SQL** — download data verified untuk diimport ke database absensi
 - **Ganti Password Admin**
 - **Responsive Mobile**

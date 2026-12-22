@@ -100,6 +100,29 @@ function render_footer() {
 
 switch ($page) {
     case 'siswa':
+        // Hapus siswa beserta akun loginnya
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_siswa'])) {
+            if (!isset($_POST['csrf_token']) || !verify_csrf($_POST['csrf_token'])) {
+                $_SESSION['error'] = "Token keamanan tidak valid!";
+            } else {
+                $hid = (int)$_POST['hapus_siswa'];
+                $r = $hid > 0 ? conn()->query("SELECT nis, nama FROM siswa WHERE id = $hid")->fetch_assoc() : null;
+                if ($r) {
+                    $del = conn()->prepare("DELETE FROM siswa WHERE id = ?");
+                    $del->bind_param("i", $hid);
+                    $del->execute();
+                    $delU = conn()->prepare("DELETE FROM users WHERE username = ? AND role = 'siswa'");
+                    $delU->bind_param("s", $r['nis']);
+                    $delU->execute();
+                    $_SESSION['success'] = "Siswa " . $r['nama'] . " (NIS " . $r['nis'] . ") dan akun loginnya dihapus.";
+                } else {
+                    $_SESSION['error'] = "Siswa tidak ditemukan.";
+                }
+            }
+            header('Location: ?page=siswa');
+            exit;
+        }
+
         $search = $_GET['search'] ?? '';
         $filter = $_GET['filter'] ?? 'all';
         $angkatan = $_GET['angkatan'] ?? '';
@@ -247,6 +270,7 @@ switch ($page) {
             <div><h5 class="m-0 fw-bold"><i class="fas fa-users me-2"></i>Data Siswa</h5></div>
             <div class="d-flex align-items-center gap-2">
                 <span class="text-muted small">Total: <?= $total_rows ?> siswa</span>
+                <a href="?page=tambah_siswa" class="btn btn-sm btn-primary"><i class="fas fa-user-plus"></i> Tambah</a>
                 <a href="?page=siswa&format=csv&search=<?= urlencode($search) ?>&filter=<?= $filter ?>&angkatan=<?= urlencode($angkatan) ?>" class="btn btn-sm btn-success"><i class="fas fa-file-csv"></i> CSV</a>
                 <a href="?page=siswa&format=pdf&search=<?= urlencode($search) ?>&filter=<?= $filter ?>&angkatan=<?= urlencode($angkatan) ?>" class="btn btn-sm btn-danger"><i class="fas fa-file-pdf"></i> PDF</a>
             </div>
@@ -326,6 +350,12 @@ switch ($page) {
                                 <a href="?page=cetak_siswa&nis=<?= urlencode($s['nis']) ?>" class="btn btn-sm btn-outline-danger btn-action" target="_blank">
                                     <i class="fas fa-file-pdf"></i> PDF
                                 </a>
+                                <form method="POST" class="d-inline" onsubmit="return confirm('Hapus siswa ini beserta akun loginnya? Tindakan ini tidak bisa dibatalkan.')">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" name="hapus_siswa" value="<?= $s['id'] ?>" class="btn btn-sm btn-outline-danger btn-action" title="Hapus siswa">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                         <?php endwhile; ?>
@@ -349,6 +379,232 @@ switch ($page) {
             </div>
             <?php endif; ?>
         </div>
+        <?php
+        render_footer();
+        break;
+
+    case 'tambah_siswa':
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['tambah_siswa'])) {
+            if (!isset($_POST['csrf_token']) || !verify_csrf($_POST['csrf_token'])) {
+                $_SESSION['error'] = "Token keamanan tidak valid!";
+            } else {
+                $nis = trim($_POST['nis'] ?? '');
+                $nisn = trim($_POST['nisn'] ?? '');
+                $nama = trim($_POST['nama'] ?? '');
+
+                if ($nis === '' || $nama === '') {
+                    $_SESSION['error'] = "NIS dan Nama Lengkap wajib diisi.";
+                } else {
+                    $cek = conn()->prepare("SELECT id FROM siswa WHERE nis = ?");
+                    $cek->bind_param("s", $nis);
+                    $cek->execute();
+                    if ($cek->get_result()->num_rows > 0) {
+                        $_SESSION['error'] = "NIS " . htmlspecialchars($nis) . " sudah terdaftar.";
+                    } else {
+                        $fields = [
+                            'nis', 'nisn', 'nama', 'tempat_lahir', 'tgl_lahir', 'jenis_kelamin', 'agama',
+                            'status_keluarga', 'anak_ke', 'alamat', 'no_telp', 'sekolah_asal',
+                            'diterima_kelas', 'diterima_tanggal',
+                            'nama_ayah', 'nama_ibu', 'pekerjaan_ayah', 'pekerjaan_ibu', 'alamat_ortu', 'no_telp_ortu',
+                            'nama_wali', 'alamat_wali', 'no_telp_wali', 'pekerjaan_wali'
+                        ];
+                        $vals = [];
+                        foreach ($fields as $f) {
+                            $v = trim($_POST[$f] ?? '');
+                            $vals[$f] = $v === '' ? null : $v;
+                        }
+                        $vals['nis'] = $nis;
+                        $vals['nisn'] = $nisn;
+                        $vals['nama'] = $nama;
+                        if ($vals['anak_ke'] !== null) $vals['anak_ke'] = (int)$vals['anak_ke'];
+
+                        $cols = implode(', ', array_keys($vals));
+                        $ph = implode(', ', array_fill(0, count($vals), '?'));
+                        $types = '';
+                        $bind = [];
+                        foreach ($vals as $k => $v) {
+                            $types .= $k === 'anak_ke' ? 'i' : 's';
+                            $bind[] = $v;
+                        }
+
+                        $stmt = conn()->prepare("INSERT INTO siswa ($cols) VALUES ($ph)");
+                        $stmt->bind_param($types, ...$bind);
+
+                        if ($stmt->execute()) {
+                            $cekU = conn()->prepare("SELECT id FROM users WHERE username = ?");
+                            $cekU->bind_param("s", $nis);
+                            $cekU->execute();
+                            if ($cekU->get_result()->num_rows === 0) {
+                                $pw = password_hash($nis, PASSWORD_DEFAULT);
+                                $ins = conn()->prepare("INSERT INTO users (username, password, nama, role) VALUES (?, ?, ?, 'siswa')");
+                                $ins->bind_param("sss", $nis, $pw, $nama);
+                                $ins->execute();
+                                $_SESSION['success'] = "Siswa $nama ditambahkan. Akun login dibuat: username & password awal = $nis.";
+                            } else {
+                                $up = conn()->prepare("UPDATE users SET nama = ? WHERE username = ?");
+                                $up->bind_param("ss", $nama, $nis);
+                                $up->execute();
+                                $_SESSION['success'] = "Siswa $nama ditambahkan. Akun login $nis sudah ada, nama akun diperbarui.";
+                            }
+                            header('Location: ?page=siswa&search=' . urlencode($nis));
+                            exit;
+                        } else {
+                            $_SESSION['error'] = "Gagal menambah siswa: " . $stmt->error;
+                        }
+                    }
+                }
+            }
+            header('Location: ?page=tambah_siswa');
+            exit;
+        }
+
+        render_header('Tambah Siswa');
+        ?>
+        <?php if ($success): ?><div class="alert alert-success"><?= $success ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="alert alert-danger"><?= $error ?></div><?php endif; ?>
+
+        <div class="topbar">
+            <div><h5 class="m-0 fw-bold"><i class="fas fa-user-plus me-2"></i>Tambah Siswa</h5></div>
+            <a href="?page=siswa" class="btn btn-sm btn-outline-secondary"><i class="fas fa-arrow-left"></i> Kembali</a>
+        </div>
+
+        <div class="alert alert-info small" style="border-radius:12px;">
+            <i class="fas fa-info-circle me-1"></i>
+            Akun login siswa dibuat otomatis: <strong>username = NIS</strong>, <strong>password awal = NIS</strong>.
+            Siswa tinggal melengkapi datanya lewat halaman verifikasi.
+        </div>
+
+        <form method="POST">
+            <?= csrf_field() ?>
+            <input type="hidden" name="tambah_siswa" value="1">
+
+            <div class="card mb-3">
+                <div class="card-header"><i class="fas fa-id-card me-2 text-primary"></i>Identitas Peserta Didik</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">NIS <span class="text-danger">*</span></label>
+                            <input type="text" name="nis" class="form-control" required maxlength="20">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">NISN</label>
+                            <input type="text" name="nisn" class="form-control" maxlength="20">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nama Lengkap <span class="text-danger">*</span></label>
+                            <input type="text" name="nama" class="form-control" required maxlength="100">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Jenis Kelamin</label>
+                            <select name="jenis_kelamin" class="form-select">
+                                <option value="">-- Pilih --</option>
+                                <option value="Laki-laki">Laki-laki</option>
+                                <option value="Perempuan">Perempuan</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Tempat Lahir</label>
+                            <input type="text" name="tempat_lahir" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Tanggal Lahir</label>
+                            <input type="date" name="tgl_lahir" class="form-control">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">Agama</label>
+                            <input type="text" name="agama" class="form-control" maxlength="20">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">Status Keluarga</label>
+                            <input type="text" name="status_keluarga" class="form-control" maxlength="50">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">Anak ke</label>
+                            <input type="number" name="anak_ke" class="form-control" min="0">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">Diterima Kelas</label>
+                            <input type="text" name="diterima_kelas" class="form-control" maxlength="10">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Alamat</label>
+                            <textarea name="alamat" class="form-control" rows="2"></textarea>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">No. Telepon</label>
+                            <input type="text" name="no_telp" class="form-control" maxlength="20">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">Tanggal Diterima</label>
+                            <input type="date" name="diterima_tanggal" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Sekolah Asal</label>
+                            <input type="text" name="sekolah_asal" class="form-control" maxlength="100">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header"><i class="fas fa-people-roof me-2 text-primary"></i>Orang Tua</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nama Ayah</label>
+                            <input type="text" name="nama_ayah" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Pekerjaan Ayah</label>
+                            <input type="text" name="pekerjaan_ayah" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nama Ibu</label>
+                            <input type="text" name="nama_ibu" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Pekerjaan Ibu</label>
+                            <input type="text" name="pekerjaan_ibu" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-9">
+                            <label class="form-label fw-bold">Alamat Orang Tua</label>
+                            <textarea name="alamat_ortu" class="form-control" rows="2"></textarea>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">No. Telp Orang Tua</label>
+                            <input type="text" name="no_telp_ortu" class="form-control" maxlength="20">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header"><i class="fas fa-user-shield me-2 text-primary"></i>Wali</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nama Wali</label>
+                            <input type="text" name="nama_wali" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Pekerjaan Wali</label>
+                            <input type="text" name="pekerjaan_wali" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-9">
+                            <label class="form-label fw-bold">Alamat Wali</label>
+                            <textarea name="alamat_wali" class="form-control" rows="2"></textarea>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">No. Telp Wali</label>
+                            <input type="text" name="no_telp_wali" class="form-control" maxlength="20">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary px-4"><i class="fas fa-save me-2"></i>Simpan Siswa</button>
+            <a href="?page=siswa" class="btn btn-outline-secondary">Batal</a>
+        </form>
         <?php
         render_footer();
         break;
@@ -687,8 +943,9 @@ switch ($page) {
                         <div class="ttd-sign">
                             <div class="city"><?= htmlspecialchars(get_setting('kota')) ?>, <?= $fmt_date($r['diterima_tanggal']) ?: date('d F Y') ?></div>
                             <div class="role">Kepala Sekolah</div>
-                            <div class="name"><?= htmlspecialchars(get_setting('kepala_sekolah')) ?></div>
-                            <div class="nip">NIP. <?= htmlspecialchars(get_setting('nip_kepsek')) ?></div>
+                            <?php $kepsek = get_kepala_sekolah_aktif(); ?>
+                            <div class="name"><?= htmlspecialchars($kepsek['nama']) ?></div>
+                            <div class="nip">NIP. <?= htmlspecialchars($kepsek['nip']) ?></div>
                         </div>
                     </td>
                 </tr>
@@ -705,7 +962,7 @@ switch ($page) {
             if (!isset($_POST['csrf_token']) || !verify_csrf($_POST['csrf_token'])) {
                 $_SESSION['error'] = "Token keamanan tidak valid!";
             } else {
-                $fields = ['kota', 'kepala_sekolah', 'nip_kepsek', 'nama_sekolah'];
+                $fields = ['kota', 'nama_sekolah'];
                 foreach ($fields as $f) {
                     set_setting($f, trim($_POST[$f] ?? ''));
                 }
@@ -713,6 +970,71 @@ switch ($page) {
             }
             header('Location: ?page=pengaturan');
             exit;
+        }
+
+        // Aksi master kepala sekolah: tambah / edit / aktifkan / hapus
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kepsek_action'])) {
+            if (!isset($_POST['csrf_token']) || !verify_csrf($_POST['csrf_token'])) {
+                $_SESSION['error'] = "Token keamanan tidak valid!";
+            } else {
+                $aksi = $_POST['kepsek_action'];
+                $id = (int)($_POST['kepsek_id'] ?? 0);
+                $nama = trim($_POST['nama'] ?? '');
+                $nip = preg_replace('/^NIP\.?\s*/i', '', trim($_POST['nip'] ?? ''));
+
+                if ($aksi === 'activate' && $id > 0) {
+                    conn()->query("UPDATE kepala_sekolah SET aktif = 0");
+                    $q = conn()->prepare("UPDATE kepala_sekolah SET aktif = 1 WHERE id = ?");
+                    $q->bind_param("i", $id);
+                    $q->execute();
+                    // Sinkronkan pengaturan lama agar kode lama tetap konsisten
+                    $r = conn()->query("SELECT nama, nip FROM kepala_sekolah WHERE id = " . $id)->fetch_assoc();
+                    if ($r) {
+                        set_setting('kepala_sekolah', $r['nama']);
+                        set_setting('nip_kepsek', $r['nip']);
+                    }
+                    $_SESSION['success'] = "Kepala sekolah aktif diperbarui.";
+                } elseif ($aksi === 'delete' && $id > 0) {
+                    $r = conn()->query("SELECT aktif FROM kepala_sekolah WHERE id = " . $id)->fetch_assoc();
+                    if ($r && $r['aktif']) {
+                        $_SESSION['error'] = "Kepala sekolah yang aktif tidak bisa dihapus. Aktifkan yang lain dulu.";
+                    } else {
+                        conn()->query("DELETE FROM kepala_sekolah WHERE id = " . $id);
+                        $_SESSION['success'] = "Kepala sekolah dihapus.";
+                    }
+                } elseif ($aksi === 'edit' && $id > 0) {
+                    if ($nama === '' || $nip === '') {
+                        $_SESSION['error'] = "Nama dan NIP wajib diisi.";
+                    } else {
+                        $q = conn()->prepare("UPDATE kepala_sekolah SET nama = ?, nip = ? WHERE id = ?");
+                        $q->bind_param("ssi", $nama, $nip, $id);
+                        $q->execute();
+                        $r = conn()->query("SELECT aktif FROM kepala_sekolah WHERE id = " . $id)->fetch_assoc();
+                        if ($r && $r['aktif']) {
+                            set_setting('kepala_sekolah', $nama);
+                            set_setting('nip_kepsek', $nip);
+                        }
+                        $_SESSION['success'] = "Data kepala sekolah diperbarui.";
+                    }
+                } elseif ($aksi === 'add') {
+                    if ($nama === '' || $nip === '') {
+                        $_SESSION['error'] = "Nama dan NIP wajib diisi.";
+                    } else {
+                        $q = conn()->prepare("INSERT INTO kepala_sekolah (nama, nip, aktif) VALUES (?, ?, 0)");
+                        $q->bind_param("ss", $nama, $nip);
+                        $q->execute();
+                        $_SESSION['success'] = "Kepala sekolah ditambahkan.";
+                    }
+                }
+            }
+            header('Location: ?page=pengaturan');
+            exit;
+        }
+
+        $editKepsek = null;
+        if (isset($_GET['edit'])) {
+            $eid = (int)$_GET['edit'];
+            $editKepsek = conn()->query("SELECT * FROM kepala_sekolah WHERE id = $eid")->fetch_assoc() ?: null;
         }
 
         render_header('Pengaturan');
@@ -737,17 +1059,75 @@ switch ($page) {
                             <label class="form-label fw-bold">Kota</label>
                             <input type="text" name="kota" class="form-control" value="<?= htmlspecialchars(get_setting('kota')) ?>">
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Nama Kepala Sekolah</label>
-                            <input type="text" name="kepala_sekolah" class="form-control" value="<?= htmlspecialchars(get_setting('kepala_sekolah')) ?>">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">NIP Kepala Sekolah</label>
-                            <input type="text" name="nip_kepsek" class="form-control" value="<?= htmlspecialchars(get_setting('nip_kepsek')) ?>">
-                        </div>
                     </div>
                     <div class="mt-4">
                         <button type="submit" name="save_settings" value="1" class="btn btn-primary"><i class="fas fa-save me-2"></i>Simpan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header fw-bold"><i class="fas fa-user-tie me-2"></i>Kepala Sekolah</div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr><th>Nama</th><th>NIP</th><th>Status</th><th class="text-end">Aksi</th></tr>
+                        </thead>
+                        <tbody>
+                            <?php $ks = conn()->query("SELECT * FROM kepala_sekolah ORDER BY aktif DESC, nama"); ?>
+                            <?php while ($k = $ks->fetch_assoc()): ?>
+                            <tr>
+                                <td class="fw-semibold"><?= htmlspecialchars($k['nama']) ?></td>
+                                <td>NIP. <?= htmlspecialchars($k['nip']) ?></td>
+                                <td>
+                                    <?php if ($k['aktif']): ?>
+                                        <span class="badge bg-success">Aktif</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-secondary">Tidak aktif</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-end">
+                                    <?php if (!$k['aktif']): ?>
+                                    <form method="POST" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="kepsek_action" value="activate">
+                                        <input type="hidden" name="kepsek_id" value="<?= $k['id'] ?>">
+                                        <button class="btn btn-sm btn-success" title="Jadikan aktif"><i class="fas fa-check"></i></button>
+                                    </form>
+                                    <?php endif; ?>
+                                    <a href="?page=pengaturan&edit=<?= $k['id'] ?>" class="btn btn-sm btn-outline-primary" title="Edit"><i class="fas fa-edit"></i></a>
+                                    <?php if (!$k['aktif']): ?>
+                                    <form method="POST" class="d-inline" onsubmit="return confirm('Hapus kepala sekolah ini?')">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="kepsek_action" value="delete">
+                                        <input type="hidden" name="kepsek_id" value="<?= $k['id'] ?>">
+                                        <button class="btn btn-sm btn-outline-danger" title="Hapus"><i class="fas fa-trash"></i></button>
+                                    </form>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                            <?php endwhile; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+                <hr>
+                <h6 class="fw-bold"><?= $editKepsek ? 'Edit Kepala Sekolah' : 'Tambah Kepala Sekolah' ?></h6>
+                <form method="POST" class="row g-2">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="kepsek_action" value="<?= $editKepsek ? 'edit' : 'add' ?>">
+                    <?php if ($editKepsek): ?><input type="hidden" name="kepsek_id" value="<?= $editKepsek['id'] ?>"><?php endif; ?>
+                    <div class="col-md-5">
+                        <input type="text" name="nama" class="form-control" placeholder="Nama kepala sekolah" required maxlength="100" value="<?= htmlspecialchars($editKepsek['nama'] ?? '') ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <input type="text" name="nip" class="form-control" placeholder="NIP (angka)" required maxlength="30" value="<?= htmlspecialchars($editKepsek['nip'] ?? '') ?>">
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button class="btn btn-primary w-100"><i class="fas fa-save me-1"></i><?= $editKepsek ? 'Simpan' : 'Tambah' ?></button>
+                        <?php if ($editKepsek): ?><a href="?page=pengaturan" class="btn btn-outline-secondary">Batal</a><?php endif; ?>
                     </div>
                 </form>
             </div>

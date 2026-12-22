@@ -200,7 +200,7 @@ if ($siswa) {
                             <div class="row g-3">
                                 <div class="col-md-6">
                                     <label class="form-label">Nama Lengkap</label>
-                                    <input type="text" class="form-control" value="<?= htmlspecialchars($siswa['nama']) ?>" readonly>
+                                    <input type="text" name="nama" class="form-control" value="<?= htmlspecialchars($siswa['nama']) ?>" required maxlength="100">
                                 </div>
                                 <div class="col-md-3">
                                     <label class="form-label">NIS</label>

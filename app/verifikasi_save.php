@@ -27,6 +27,20 @@ if ($user['role'] === 'siswa' && $user['username'] !== $siswa['nis']) {
     exit;
 }
 
+$back = $user['role'] === 'admin' ? 'verifikasi.php?nis=' . urlencode($siswa['nis']) : 'verifikasi.php';
+
+$nama = trim($_POST['nama'] ?? '');
+if ($nama === '') {
+    $_SESSION['error'] = "Nama tidak boleh kosong!";
+    header("Location: $back");
+    exit;
+}
+if (mb_strlen($nama) > 100) {
+    $_SESSION['error'] = "Nama maksimal 100 karakter!";
+    header("Location: $back");
+    exit;
+}
+
 $fields = [
     'tempat_lahir', 'tgl_lahir', 'jenis_kelamin', 'agama',
     'status_keluarga', 'anak_ke', 'alamat', 'no_telp', 'sekolah_asal',
@@ -39,6 +53,10 @@ $fields = [
 $sets = [];
 $params = [];
 $types = '';
+
+$sets[] = "nama = ?";
+$params[] = $nama;
+$types .= 's';
 
 foreach ($fields as $f) {
     $val = $_POST[$f] ?? '';
@@ -85,6 +103,11 @@ $stmt = conn()->prepare($sql);
 $stmt->bind_param($types, ...$params);
 
 if ($stmt->execute()) {
+    // Sinkronkan nama akun login agar tidak berbeda dengan data siswa
+    $sync = conn()->prepare("UPDATE users SET nama = ? WHERE username = ? AND role = 'siswa'");
+    $sync->bind_param("ss", $nama, $siswa['nis']);
+    $sync->execute();
+
     if ($action === 'verify') {
         $_SESSION['success'] = "Data berhasil diverifikasi! Terima kasih.";
     } else {
