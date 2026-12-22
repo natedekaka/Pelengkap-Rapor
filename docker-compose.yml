@@ -24,8 +24,10 @@ services:
       - "9092:80"
     volumes:
       - ./app:/var/www/html
-      - /home/daniarsyah/projects/natedekaka/pelengkap_rapor/sql:/var/www/sql
-      - /home/daniarsyah/Documents/Pelengkap-Rapor:/data/pdf
+      - ./sql:/var/www/sql
+      # Folder PDF/teks rapor. Default ./pdf; di server set lewat .env:
+      #   PELENGKAP_PDF_DIR=/home/exam/Documents/Pelengkap-Rapor
+      - ${PELENGKAP_PDF_DIR:-./pdf}:/data/pdf
     command: bash -c "docker-php-ext-install mysqli && a2enmod rewrite && echo 'ServerName localhost' >> /etc/apache2/apache2.conf && apache2-foreground"
     depends_on:
       - db

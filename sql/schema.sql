@@ -54,5 +54,5 @@ INSERT INTO settings (setting_key, setting_value) VALUES
 ('nama_sekolah', 'SMA Negeri 6 Cimahi');
 
 -- Admin default: username=admin, password=admin
-INSERT INTO users (username, password, nama_lengkap, role) VALUES
+INSERT INTO users (username, password, nama, role) VALUES
 ('admin', '$2y$10$QJKBiNDxyX6htxeQysyMNOrBmJkkDXPAdP58G2ciuQPm8wspAiaQy', 'Administrator', 'admin');
